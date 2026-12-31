@@ -147,9 +147,9 @@ const QU = (() => {
   const NETWORK_SITES = [
     { category: 'Directory', emoji: '📂', name: 'API Status Directory', url: 'https://apistatus.quickutils.top' },
     { category: 'Directory', emoji: '📂', name: 'Boilerplates Directory', url: 'https://boilerplates.quickutils.top' },
-    { category: 'Utilities', emoji: '🛠️', name: 'Boring Website', url: 'https://quickutils.top' },
+    { category: 'Utilities', emoji: '🛠️', name: 'QuickUtils Home', url: 'https://quickutils.top' },
     { category: 'Directory', emoji: '📂', name: 'Cheatsheets Directory', url: 'https://cheatsheets.quickutils.top' },
-    { category: 'Utilities', emoji: '🛠️', name: 'Daily Facts', url: 'https://facts.quickutils.top' },
+    { category: 'Utilities', emoji: '🛠️', name: 'Daily Facts', url: 'https://dailyfacts.quickutils.top' },
     { category: 'Directory', emoji: '📂', name: 'Datasets Directory', url: 'https://datasets.quickutils.top' },
     { category: 'Directory', emoji: '📂', name: 'Jobs Directory', url: 'https://jobs.quickutils.top' },
     { category: 'Utilities', emoji: '🛠️', name: 'Market Digest', url: 'https://market.quickutils.top' },
@@ -180,32 +180,27 @@ const QU = (() => {
     { category: 'Entertainment', emoji: '🎮', name: 'Retro Games', url: 'https://games.quickutils.top' },
     { category: 'Utilities', emoji: '🛠️', name: 'Unit Converter', url: 'https://units.quickutils.top' },
     { category: 'Utilities', emoji: '🛠️', name: 'Circuit Designer', url: 'https://circuits.quickutils.top' },
-    { category: 'Creative Studio', emoji: '🎨', name: 'Color Palette Generator', url: 'https://colors.quickutils.top' },
     { category: 'Developer Tools', emoji: '💻', name: 'Markdown Editor', url: 'https://markdown.quickutils.top' },
     { category: 'Science & Education', emoji: '🔬', name: 'Physics Sandbox', url: 'https://physics.quickutils.top' },
     { category: 'Science & Education', emoji: '🔬', name: 'Math Grapher', url: 'https://grapher.quickutils.top' },
     { category: 'Developer Tools', emoji: '💻', name: 'JSON Explorer', url: 'https://json.quickutils.top' },
     { category: 'Developer Tools', emoji: '💻', name: 'Cron Builder', url: 'https://cron.quickutils.top' },
-    { category: 'Creative Studio', emoji: '🎨', name: 'Emoji Kitchen', url: 'https://emoji.quickutils.top' },
     { category: 'Developer Tools', emoji: '💻', name: 'ASCII Art Studio', url: 'https://ascii.quickutils.top' },
-    { category: 'Utilities', emoji: '🛠️', name: 'Password Fortress', url: 'https://passwords.quickutils.top' },
     { category: 'Utilities', emoji: '🛠️', name: 'Text Toolkit', url: 'https://text.quickutils.top' },
     { category: 'Creative Studio', emoji: '🎨', name: 'QR Studio', url: 'https://qr.quickutils.top' },
     { category: 'Utilities', emoji: '🛠️', name: 'Country Explorer', url: 'https://countries.quickutils.top' },
     { category: 'Creative Studio', emoji: '🎨', name: 'Coloring Books', url: 'https://coloring.quickutils.top' },
     { category: 'Creative Studio', emoji: '🎨', name: 'SVG Editor', url: 'https://svg.quickutils.top' },
     { category: 'Utilities', emoji: '🛠️', name: 'Network Tools', url: 'https://nettools.quickutils.top' },
-    { category: 'Productivity', emoji: '✅', name: 'Meal Planner', url: 'https://meals.quickutils.top' },
     { category: 'Productivity', emoji: '✅', name: 'Invoice Generator', url: 'https://invoices.quickutils.top' },
     { category: 'Productivity', emoji: '✅', name: 'Resume Builder', url: 'https://resume.quickutils.top' },
     { category: 'Productivity', emoji: '✅', name: 'Mind Map', url: 'https://mindmap.quickutils.top' },
     { category: 'Science & Education', emoji: '🔬', name: 'Solar System Explorer', url: 'https://solar.quickutils.top' },
-    { category: 'Science & Education', emoji: '🔬', name: 'DNA Lab', url: 'https://dna.quickutils.top' },
+    { category: 'Science & Education', emoji: '🔬', name: 'Genetic Code Studio', url: 'https://genetics.quickutils.top' },
     { category: 'Creative Studio', emoji: '🎨', name: 'Video Studio', url: 'https://video.quickutils.top' },
     { category: 'Utilities', emoji: '🛠️', name: 'Loan Calculator', url: 'https://loan.quickutils.top' },
     { category: 'Utilities', emoji: '🛠️', name: 'IP Lookup', url: 'https://ip.quickutils.top' },
     { category: 'Creative Studio', emoji: '🎨', name: 'Image Converter', url: 'https://image.quickutils.top' },
-    { category: 'Productivity', emoji: '✅', name: 'Habit Streak', url: 'https://streak.quickutils.top' },
     { category: 'Entertainment', emoji: '🎮', name: 'Font Playground', url: 'https://fonts.quickutils.top' },
     { category: 'Utilities', emoji: '🛠️', name: 'Flashcard Maker', url: 'https://flashcards.quickutils.top' },
     { category: 'Developer Tools', emoji: '💻', name: 'Code Diff', url: 'https://diff.quickutils.top' },
@@ -219,11 +214,11 @@ const QU = (() => {
     { category: 'Creative Studio', emoji: '🏠', name: '3D Room Planner', url: 'https://roomplanner.quickutils.top' },
     { category: 'Productivity', emoji: '🏋️', name: 'Workout Architect', url: 'https://workoutarchitect.quickutils.top' },
     { category: 'Creative Studio', emoji: '🌍', name: 'World Builder', url: 'https://worldbuilder.quickutils.top' },
-    { category: 'Productivity', emoji: '🌱', name: 'Garden Planner', url: 'https://gardenplanner.quickutils.top' },
-    { category: 'Entertainment', emoji: '🎵', name: 'Beat Maker', url: 'https://beatmaker.quickutils.top' },
+    { category: 'Entertainment', emoji: '🎵', name: 'Rhythm Trainer', url: 'https://rhythm.quickutils.top' },
     { category: 'Productivity', emoji: '✈️', name: 'Travel Builder', url: 'https://travelbuilder.quickutils.top' },
     { category: 'Science & Education', emoji: '🗣️', name: 'Language Playground', url: 'https://languageplayground.quickutils.top' },
-    { category: 'Productivity', emoji: '🧘', name: 'Meditation Journey', url: 'https://meditationjourney.quickutils.top' },
+    { category: 'Science & Education', emoji: '🌍', name: 'Earth Explorer', url: 'https://earthexplorer.quickutils.top' },
+    { category: 'Entertainment', emoji: '♟️', name: 'ChessMaster AI', url: 'https://chessmaster.quickutils.top' },
   ];
 
   function initNetworkLauncher() {
@@ -321,8 +316,9 @@ const QU = (() => {
     });
   }
 
-  // ── Smart Cross-Promotion Footer ──
-  function initCrossPromo() {
+  // ── Smart Cross-Promotion Footer (opt-in only to avoid link-scheme patterns) ──
+  function initCrossPromo(options = {}) {
+    if (!options.explicit) return;
     // Only run if not already injected
     if (document.getElementById('quCrossPromo')) return;
     
@@ -504,6 +500,159 @@ const QU = (() => {
     setTimeout(() => unlockAchievement('dedicated'), 300000);
   }
 
+  // ── IndexedDB Workspace Storage (with localStorage fallback) ──
+  const storage = (() => {
+    const DB_NAME = 'QuickUtilsWorkspaceDB';
+    const STORE = 'kv';
+    function openDb() {
+      return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') return reject(new Error('No IndexedDB'));
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    return {
+      async set(key, value) {
+        try {
+          const db = await openDb();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE, 'readwrite');
+            tx.objectStore(STORE).put(value, key);
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          });
+          return true;
+        } catch {
+          return saveState(key, value);
+        }
+      },
+      async get(key, fallback = null) {
+        try {
+          const db = await openDb();
+          const val = await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE, 'readonly');
+            const req = tx.objectStore(STORE).get(key);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          return val !== undefined ? val : fallback;
+        } catch {
+          return loadState(key, fallback);
+        }
+      },
+      async remove(key) {
+        try {
+          const db = await openDb();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE, 'readwrite');
+            tx.objectStore(STORE).delete(key);
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch {
+          try { localStorage.removeItem(key); } catch {}
+        }
+      }
+    };
+  })();
+
+  // ── URL-Shareable State (#state=...) ──
+  function shareState(obj) {
+    try {
+      const json = JSON.stringify(obj);
+      const b64 = btoa(unescape(encodeURIComponent(json)));
+      const url = `${window.location.origin}${window.location.pathname}#state=${encodeURIComponent(b64)}`;
+      copyToClipboard(url);
+      return url;
+    } catch {
+      return null;
+    }
+  }
+
+  function loadSharedState(fallback = null) {
+    try {
+      const m = (window.location.hash || '').match(/state=([^&]+)/);
+      if (!m) return fallback;
+      const json = decodeURIComponent(escape(atob(decodeURIComponent(m[1]))));
+      return JSON.parse(json);
+    } catch {
+      return fallback;
+    }
+  }
+
+  // ── Consent Mode v2 Banner (for AdSense-enabled subdomains) ──
+  function initConsentBanner() {
+    if (typeof document === 'undefined' || document.getElementById('cookie-consent-banner')) return;
+    const hasAdsOrGa = Boolean(
+      document.querySelector('script[src*="adsbygoogle.js"], script[src*="googletagmanager.com"]')
+    );
+    if (!hasAdsOrGa) return;
+    const KEY = 'qu_cookie_consent';
+    const CHOICE_KEY = 'qu_cookie_choice';
+    const VER = '2';
+
+    function apply(choice) {
+      const granted = choice === 'accepted';
+      if (!granted) window['ga-disable-G-QPDP38ZCCV'] = true;
+      if (typeof window.gtag === 'function') {
+        window.gtag('consent', 'update', {
+          ad_storage: granted ? 'granted' : 'denied',
+          ad_user_data: granted ? 'granted' : 'denied',
+          ad_personalization: granted ? 'granted' : 'denied',
+          analytics_storage: granted ? 'granted' : 'denied'
+        });
+      }
+    }
+
+    const savedChoice = localStorage.getItem(CHOICE_KEY);
+    if (localStorage.getItem(KEY) === VER && savedChoice) {
+      apply(savedChoice);
+      return;
+    }
+
+    const banner = document.createElement('div');
+    banner.id = 'cookie-consent-banner';
+    banner.setAttribute('role', 'dialog');
+    banner.setAttribute('aria-label', 'Cookie consent');
+    banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;background:rgba(15,15,20,0.96);border-top:1px solid rgba(99,102,241,0.35);padding:0.85rem 1.25rem;font-family:var(--font-sans,system-ui,sans-serif);font-size:0.88rem;color:#e8e8ef;display:flex;align-items:center;justify-content:center;gap:1rem;flex-wrap:wrap;';
+    banner.innerHTML = `
+      <span style="max-width:700px;line-height:1.5;">We use cookies for analytics and advertising. <a href="https://quickutils.top/privacy.html" target="_blank" rel="noopener" style="color:#818cf8;text-decoration:underline;">Privacy Policy</a></span>
+      <span style="display:flex;gap:0.5rem;">
+        <button id="cc-accept" style="border:none;border-radius:8px;padding:0.5rem 1rem;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-weight:600;cursor:pointer;">Accept All</button>
+        <button id="cc-reject" style="border:1px solid rgba(255,255,255,0.2);border-radius:8px;padding:0.5rem 1rem;background:rgba(255,255,255,0.08);color:#d0d0e0;font-weight:600;cursor:pointer;">Reject Non-Essential</button>
+      </span>`;
+    document.body.appendChild(banner);
+    banner.querySelector('#cc-accept').addEventListener('click', () => {
+      localStorage.setItem(KEY, VER); localStorage.setItem(CHOICE_KEY, 'accepted'); apply('accepted'); banner.remove();
+    });
+    banner.querySelector('#cc-reject').addEventListener('click', () => {
+      localStorage.setItem(KEY, VER); localStorage.setItem(CHOICE_KEY, 'rejected'); apply('rejected'); banner.remove();
+    });
+  }
+
+  // ── AdSense-Compliant Legal Footer Bar (for subdomains without one) ──
+  function initLegalFooter() {
+    if (typeof document === 'undefined' || document.getElementById('quLegalFooter')) return;
+    if (document.querySelector('a[href*="privacy.html"]')) return;
+    const footer = document.createElement('footer');
+    footer.id = 'quLegalFooter';
+    footer.style.cssText = 'width:100%;padding:1.25rem 1rem;margin-top:2.5rem;border-top:1px solid var(--border,rgba(255,255,255,0.1));text-align:center;font-size:0.82rem;color:var(--text-muted,#8888a0);font-family:var(--font-sans,system-ui,sans-serif);';
+    footer.innerHTML = `
+      <div style="display:flex;gap:1.1rem;justify-content:center;flex-wrap:wrap;margin-bottom:0.45rem;">
+        <a href="https://quickutils.top/" style="color:inherit;text-decoration:none;">QuickUtils Home</a>
+        <a href="https://quickutils.top/about.html" style="color:inherit;text-decoration:none;">About</a>
+        <a href="https://quickutils.top/contact.html" style="color:inherit;text-decoration:none;">Contact</a>
+        <a href="https://quickutils.top/privacy.html" style="color:inherit;text-decoration:none;">Privacy Policy</a>
+        <a href="https://quickutils.top/terms.html" style="color:inherit;text-decoration:none;">Terms of Use</a>
+      </div>
+      <div>&copy; ${new Date().getFullYear()} QuickUtils. All client-side tools run locally in your browser.</div>`;
+    document.body.appendChild(footer);
+  }
+
   // ── Init Everything ──
   function init(opts = {}) {
     initTheme(opts.themeBtn || '#themeBtn');
@@ -513,6 +662,8 @@ const QU = (() => {
       initNetworkLauncher();
       // initCrossPromo(); // Disabled: excessive cross-links flagged as low-value by AdSense
     }
+    if (opts.legalFooter !== false) initLegalFooter();
+    if (opts.consent !== false) initConsentBanner();
     initKeyboardShortcuts();
     registerShortcuts({ '?': 'Show keyboard shortcuts' });
     initSessionTimer();
@@ -523,9 +674,10 @@ const QU = (() => {
   return {
     $, $$, escapeHtml, generateId, debounce, throttle,
     formatNumber, formatMoney, clamp,
-    saveState, loadState,
+    saveState, loadState, storage, shareState, loadSharedState,
     initTheme, showToast, copyToClipboard,
     initAnalytics, initKofi, initNetworkLauncher,
+    initConsentBanner, initLegalFooter,
     registerShortcuts, initKeyboardShortcuts,
     UndoStack, init, NETWORK_SITES,
     unlockAchievement, initSessionTimer, initStreak, checkAchievements
