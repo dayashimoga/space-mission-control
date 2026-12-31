@@ -1,140 +1,139 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-    <title>Space Mission Control | QuickUtils</title>
-    <script type="application/ld+json">
-{
-    "@context": "https://schema.org",
-    "@type": "WebApplication",
-    "name": "Space Mission Control",
-    "url": "https://spacemission.quickutils.top/",
-    "description": "Cinematic 3D Space Mission Simulator and Solar System Explorer.",
-    "applicationCategory": "BrowserApplication",
-    "operatingSystem": "All",
-    "offers": {
-        "@type": "Offer",
-        "price": "0.00",
-        "priceCurrency": "USD"
-    }
-}
-</script>
-    <link rel="canonical" href="https://spacemission.quickutils.top/">
-    <meta name="keywords" content="QuickUtils, space, mission, control, code, design, productivity, online tools">
-    <meta name="robots" content="index, follow">
-    
-    <meta property="og:title" content="Space Mission Control | QuickUtils">
-    <meta property="og:description" content="Cinematic 3D Space Mission Simulator and Solar System Explorer.">
-    <meta property="og:url" content="https://quickutils.top/space-mission-control/">
-    <meta property="og:type" content="website">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="description" content="Cinematic 3D Space Mission Simulator and Solar System Explorer.">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>">
-    <link rel="stylesheet" href="quickutils-core.css">
-    <link rel="stylesheet" href="style.css">
-    <!-- Three.js + GSAP dependencies for Cinematic Rendering -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
-    <meta name="theme-color" content="#ffffff">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MISSION.CTRL — 3D Orbital Mechanics &amp; Space Mission Simulator | QuickUtils</title>
+  <meta name="description" content="Procedural 3D Solar System with custom GLSL solar plasma & Fresnel atmosphere shaders, Hohmann transfer orbits, multi-stage rocket sequencer, live telemetry sparklines, and Delta-V planner.">
+  <link rel="canonical" href="https://space-mission-control.quickutils.top/">
+  <meta property="og:title" content="MISSION.CTRL — 3D Space Mission Control | QuickUtils">
+  <meta property="og:description" content="Launch multi-stage rockets along Hohmann transfer orbits with live telemetry and anomaly recovery.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#04070f">
   <link rel="manifest" href="manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=2">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"WebApplication","name":"Space Mission Control","url":"https://space-mission-control.quickutils.top/","applicationCategory":"SimulationApplication","operatingSystem":"All","offers":{"@type":"Offer","price":"0.00","priceCurrency":"USD"}}
+  </script>
 </head>
-<body class="mission-control-bg">
-    <nav class="navbar mission-nav"><div class="container nav-inner">
-        <a href="https://quickutils.top" class="brand holo-text">🚀 MISSION.CTRL</a>
-        <div class="nav-links">
-            <button class="btn btn-sm btn-hud" id="abortBtn" disabled>ABORT MISSION</button>
-            <button id="themeBtn" class="theme-btn">🌙</button>
-        </div>
-    </div></nav>
-    <main class="app-container no-padding">
-        <div class="canvas-container">
-            <canvas id="spaceCanvas"></canvas>
-            
-            <div id="uiLayer" class="hud-layer">
-                <!-- Top HUD Bar -->
-                <div class="hud-top">
-                    <div class="hud-status">STATUS: <span id="statusTxt" class="text-neon-blue">PLANNING</span></div>
-                    <div class="hud-time">T<span id="missionTime">-00:00:00</span></div>
-                </div>
+<body>
+  <svg class="sr-only" aria-hidden="true">
+    <defs>
+      <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></symbol>
+      <symbol id="i-vol" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></symbol>
+      <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></symbol>
+    </defs>
+  </svg>
 
-                <!-- Mission History Panel -->
-                <div class="hud-panel" id="historyPanel" style="position: absolute; top: 70px; right: 20px; width: 300px; background: rgba(10,15,30,0.85); border: 1px solid var(--neon-blue); padding: 15px; border-radius: 8px; display: none;">
-                    <h3 class="panel-title" style="margin-top: 0; font-size: 0.9rem; border-bottom: 1px solid rgba(0,255,255,0.2); padding-bottom: 5px;">MISSION LOG</h3>
-                    <div id="missionLog" style="height: 150px; overflow-y: auto; font-family: monospace; font-size: 0.75rem; color: #aaccff; margin-top: 10px; display: flex; flex-direction: column; gap: 4px;">
-                        <!-- Logs go here -->
-                    </div>
-                </div>
+  <canvas id="spaceCanvas"></canvas>
+  <div id="planetLabels"></div>
 
-                <!-- Left Telemetry Panel -->
-                <div class="hud-panel left-panel">
-                    <h3 class="panel-title">TELEMETRY DATA</h3>
-                    <div class="telemetry-grid">
-                        <div class="t-label">ALTITUDE</div><div class="t-val" id="t-alt">0 km</div>
-                        <div class="t-label">VELOCITY</div><div class="t-val" id="t-vel">0 km/s</div>
-                        <div class="t-label">FUEL</div><div class="t-val" id="t-fuel">100%</div>
-                        <div class="t-label">THROTTLE</div><div class="t-val" id="t-thr">0%</div>
-                        <div class="t-label">STAGE</div><div class="t-val" id="t-stg">PRE-FLIGHT</div>
-                    </div>
-                </div>
-
-                <!-- Right Target Info & Mission Planner -->
-                <div class="hud-panel right-panel" id="plannerPanel">
-                    <h3 class="panel-title">MISSION PLANNER</h3>
-                    <div id="targetInfo" class="target-info">
-                        <h2 id="sysTitle" class="holo-text">Select Destination</h2>
-                        <div class="info-stats" id="sysStats">
-                            <div class="text-muted text-sm mt-2">Click on any planet or moon in the 3D map to target it for the mission.</div>
-                        </div>
-                    </div>
-                    <button id="launchBtn" class="btn btn-primary btn-hud btn-lg w-100 glow-btn mt-4" disabled>INITIATE LAUNCH</button>
-                </div>
-
-                <!-- Bottom Timeline Camera Scrubber -->
-                <div class="hud-bottom">
-                    <div class="cam-controls">
-                        <button class="btn-hud sys-btn" data-cam="free">FREE CAM</button>
-                        <button class="btn-hud sys-btn active" data-cam="follow">TRACK ROCKET</button>
-                        <button class="btn-hud sys-btn" data-cam="cinematic">CINEMATIC</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </main>
-    <script src="quickutils-core.js"></script>
-    <script src="script.js"></script>
-    <script src="premium_injection.js"></script>
-
-
-  <!-- Tailored Guide & FAQ (QuickUtils Quality Standard) -->
-  <section class="qu-guide-section" id="quGuideSection" style="max-width:960px;margin:3rem auto 1.5rem;padding:2rem;border-radius:16px;background:var(--bg-surface,rgba(22,22,29,0.78));border:1px solid var(--border,rgba(255,255,255,0.1));line-height:1.75;color:var(--text-secondary,#a0a0b8);">
-    <h2 style="font-size:1.35rem;margin-bottom:0.75rem;color:var(--text,#e8e8ef);">About Space Mission Control — Interactive Science & Simulation Guide</h2>
-    <p style="margin-bottom:1.1rem;">Cinematic 3D Space Mission Simulator and Solar System Explorer. Built as part of the open-source QuickUtils ecosystem, Space Mission Control delivers fast, distraction-free functionality directly inside your web browser with zero installations, zero mandatory accounts, and transparent client-side execution.</p>
-    <h3 style="font-size:1.05rem;margin-bottom:0.55rem;color:var(--text,#e8e8ef);">Best Practices &amp; Usage Tips</h3>
-    <ul style="padding-left:1.35rem;margin-bottom:1.25rem;">
-      <li style="margin-bottom:0.45rem;">Adjust one parameter at a time and observe how the visual model responds — controlled experiments make underlying physical or mathematical laws intuitive.</li>
-      <li style="margin-bottom:0.45rem;">Use pause, reset, and zoom controls to inspect fine-grained state transitions and boundary conditions.</li>
-      <li style="margin-bottom:0.45rem;">Pair this interactive visualization with classroom notes or textbook formulas to verify real-time behavior against analytical equations.</li>
-      <li style="margin-bottom:0.45rem;">Works on modern desktop and tablet browsers with hardware-accelerated Canvas and WebGL rendering.</li>
-    </ul>
-    <h3 style="font-size:1.05rem;margin-bottom:0.65rem;color:var(--text,#e8e8ef);">Frequently Asked Questions</h3>
-    <details style="margin-bottom:0.65rem;padding:0.75rem 1rem;border:1px solid var(--border,rgba(255,255,255,0.08));border-radius:10px;">
-      <summary style="cursor:pointer;font-weight:600;color:var(--text,#e8e8ef);">Can teachers and students use this interactive simulator in class or homework?</summary>
-      <p style="margin-top:0.45rem;">Yes. It is completely free, requires no student login or installation, and runs directly in any modern school or personal web browser.</p>
-    </details>
-    <details style="margin-bottom:0.65rem;padding:0.75rem 1rem;border:1px solid var(--border,rgba(255,255,255,0.08));border-radius:10px;">
-      <summary style="cursor:pointer;font-weight:600;color:var(--text,#e8e8ef);">Does Space Mission Control work on mobile and desktop browsers?</summary>
-      <p style="margin-top:0.45rem;">Yes. The interface uses responsive CSS layouts and standard web APIs so you can use it smoothly across desktop, tablet, and mobile browsers.</p>
-    </details>
-    <div style="margin-top:1.25rem;padding-top:0.9rem;border-top:1px solid var(--border,rgba(255,255,255,0.08));display:flex;gap:1rem;flex-wrap:wrap;justify-content:center;font-size:0.85rem;">
-      <a href="https://quickutils.top/" style="color:var(--accent,#818cf8);text-decoration:none;">QuickUtils Home</a>
-      <a href="https://quickutils.top/about.html" style="color:var(--accent,#818cf8);text-decoration:none;">About</a>
-      <a href="https://quickutils.top/contact.html" style="color:var(--accent,#818cf8);text-decoration:none;">Contact</a>
-      <a href="https://quickutils.top/privacy.html" style="color:var(--accent,#818cf8);text-decoration:none;">Privacy Policy</a>
-      <a href="https://quickutils.top/terms.html" style="color:var(--accent,#818cf8);text-decoration:none;">Terms of Use</a>
+  <header class="hud-top">
+    <a href="https://quickutils.top" class="brand"><svg class="icon"><use href="#i-rocket"/></svg>MISSION.CTRL</a>
+    <div class="hud-status">
+      <span class="phase-pill" id="phasePill">PRE-FLIGHT</span>
+      <span class="met-clock" id="metClock">T -00:00:10</span>
+      <span style="color:#6ee7b7;font-size:0.74rem;">HULL <strong id="hullVal">100%</strong></span>
     </div>
-  </section>
+    <div class="hud-actions">
+      <button class="hud-btn" id="muteBtn" type="button"><svg class="icon"><use href="#i-vol"/></svg><span id="muteLbl">SFX ON</span></button>
+      <button class="hud-btn danger" id="abortBtn" type="button">ABORT</button>
+      <div class="switcher-wrap">
+        <button class="hud-btn" id="switcherBtn" type="button"><svg class="icon"><use href="#i-grid"/></svg>APPS</button>
+        <div class="switcher-menu" id="switcherMenu">
+          <a href="https://quickutils.top">QuickUtils Hub <small>All</small></a>
+          <a href="https://video.quickutils.top">Video Studio <small>Media</small></a>
+          <a href="https://meme-generator.quickutils.top">Meme Studio <small>Media</small></a>
+          <a href="https://travel-builder.quickutils.top">Travel Builder <small>Plan</small></a>
+          <a href="https://countries.quickutils.top">Country Explorer <small>Geo</small></a>
+        </div>
+      </div>
+      <a href="https://ko-fi.com/dayatin" target="_blank" rel="noopener" class="hud-btn support"><svg class="icon"><use href="#i-heart"/></svg>Support</a>
+    </div>
+  </header>
 
+  <!-- Anomaly Recovery Banner -->
+  <div class="anomaly-banner" id="anomalyBanner">
+    <div>
+      <strong id="anomalyTitle" style="color:#fecaca;">ANOMALY DETECTED</strong>
+      <div id="anomalyDesc" style="font-size:0.7rem;color:#fde68a;"></div>
+    </div>
+    <span id="anomalyCountdown" style="font-size:1rem;font-weight:800;color:#fff;">15s</span>
+    <button class="hud-btn primary" id="anomalyFixBtn" type="button">RECOVER</button>
+  </div>
+
+  <!-- Left HUD: Telemetry Sparklines + Spacecraft Systems -->
+  <aside class="hud-panel hud-left">
+    <div class="panel-hdr"><span>LIVE TELEMETRY</span><span id="fuelLbl">FUEL 100%</span></div>
+    <div class="spark-row">
+      <div class="spark-head"><span>ALTITUDE</span><strong id="altVal">0.0 km</strong></div>
+      <canvas class="spark-canvas" id="spAlt" width="180" height="36"></canvas>
+    </div>
+    <div class="spark-row">
+      <div class="spark-head"><span>VELOCITY</span><strong id="velVal">0.00 km/s</strong></div>
+      <canvas class="spark-canvas" id="spVel" width="180" height="36"></canvas>
+    </div>
+    <div class="spark-row">
+      <div class="spark-head"><span>G-FORCE</span><strong id="gVal">1.00 G</strong></div>
+      <canvas class="spark-canvas" id="spG" width="180" height="36"></canvas>
+    </div>
+    <div class="spark-row">
+      <div class="spark-head"><span>MAX-Q DYN PRESS</span><strong id="qVal">0.0 kPa</strong></div>
+      <canvas class="spark-canvas" id="spQ" width="180" height="36"></canvas>
+    </div>
+
+    <div class="panel-hdr" style="margin-top:4px;"><span>SPACECRAFT SYSTEMS</span></div>
+    <div class="sys-grid">
+      <button class="sys-toggle on" id="sysRcs" type="button"><span>RCS THRUSTERS</span><span>ON</span></button>
+      <button class="sys-toggle" id="sysSolar" type="button"><span>DEPLOY SOLAR ARRAYS</span><span>STOWED</span></button>
+      <button class="sys-toggle on" id="sysDish" type="button"><span>HIGH-GAIN ANTENNA</span><span>LOCKED</span></button>
+    </div>
+  </aside>
+
+  <!-- Right HUD: Mission & Delta-V Planner -->
+  <aside class="hud-panel hud-right">
+    <div class="panel-hdr"><span>MISSION &amp; &Delta;v PLANNER</span><span id="goBadge" class="go-badge go">GO</span></div>
+    <label style="font-size:0.7rem;color:var(--muted);font-family:var(--font-mono);">TARGET BODY</label>
+    <select id="targetSel" class="select">
+      <option value="Moon">Moon (Req Δv: 4,100 m/s)</option>
+      <option value="Mars" selected>Mars (Req Δv: 5,800 m/s)</option>
+      <option value="Europa">Europa (Req Δv: 8,900 m/s)</option>
+      <option value="Titan">Titan (Req Δv: 10,600 m/s)</option>
+    </select>
+
+    <label style="font-size:0.7rem;color:var(--muted);font-family:var(--font-mono);">LAUNCH VEHICLE</label>
+    <select id="vehicleSel" class="select">
+      <option value="heavy">Heavy Lift (Isp 350s · m0/mf 7.2)</option>
+      <option value="ion">Deep Space Ion (Isp 1400s · m0/mf 2.3)</option>
+      <option value="lander">Lunar Lander (Isp 310s · m0/mf 4.0)</option>
+    </select>
+
+    <div class="dv-card" id="dvReadout"></div>
+
+    <button class="hud-btn primary" id="launchBtn" type="button" style="width:100%;justify-content:center;padding:9px;">INITIATE LAUNCH</button>
+    <div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--muted);line-height:1.5;" id="missionLog">
+      Select a target planet on the 3D map or dropdown, verify Δv readiness, and initiate launch.
+    </div>
+  </aside>
+
+  <!-- Bottom Camera & Time Warp Dock -->
+  <div class="hud-bottom">
+    <button class="hud-btn active" data-cam="free" type="button">SOLAR VIEW</button>
+    <button class="hud-btn" data-cam="rocket" type="button">TRACK ROCKET</button>
+    <button class="hud-btn" data-cam="cinematic" type="button">CINEMATIC</button>
+    <span style="width:1px;height:18px;background:var(--hud-border);margin:0 4px;"></span>
+    <button class="hud-btn active" data-warp="1" type="button">1x</button>
+    <button class="hud-btn" data-warp="10" type="button">10x</button>
+    <button class="hud-btn" data-warp="100" type="button">100x</button>
+    <button class="hud-btn" data-warp="10000" type="button">10000x</button>
+  </div>
+
+  <div class="qu-toast" id="quToast" role="status" aria-live="polite"></div>
+  <script src="script.js?v=2"></script>
 </body>
 </html>

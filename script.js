@@ -1,703 +1,507 @@
-'use strict';
-(function() {
-    const $ = s => document.querySelector(s);
-    
-    // UI Elements
-    const statusTxt = $('#statusTxt');
-    const missionTime = $('#missionTime');
-    const tAlt = $('#t-alt');
-    const tVel = $('#t-vel');
-    const tFuel = $('#t-fuel');
-    const tThr = $('#t-thr');
-    const tStg = $('#t-stg');
-    const sysTitle = $('#sysTitle');
-    const sysStats = $('#sysStats');
-    const launchBtn = $('#launchBtn');
-    const abortBtn = $('#abortBtn');
-    const camBtns = document.querySelectorAll('.sys-btn');
-    const missionLog = $('#missionLog');
-    const historyPanel = $('#historyPanel');
+(() => {
+  'use strict';
 
-    function logEvent(msg) {
-        if(historyPanel) historyPanel.style.display = 'block';
-        const d = new Date();
-        const t = d.toISOString().split('T')[1].slice(0,8);
-        const logEntry = document.createElement('div');
-        logEntry.innerHTML = `<span style="color:#4466aa;">[${t}]</span> <span style="color:#eef;">${msg}</span>`;
-        if(missionLog) {
-            missionLog.appendChild(logEntry);
-            missionLog.scrollTop = missionLog.scrollHeight;
-        }
+  const $ = s => document.querySelector(s);
+  const G0 = 9.80665;
+
+  const VEHICLES = {
+    heavy:  { name: 'Heavy Lift',     isp: 350,  m0: 720, mf: 100 },
+    ion:    { name: 'Deep Space Ion', isp: 1400, m0: 230, mf: 100 },
+    lander: { name: 'Lunar Lander',   isp: 310,  m0: 400, mf: 100 }
+  };
+  const TARGETS = {
+    Moon:   { r: 29,  reqDv: 4100,  color: 0xcbd5e1, size: 1.2 },
+    Mars:   { r: 42,  reqDv: 5800,  color: 0xe06040, size: 2.0 },
+    Europa: { r: 62,  reqDv: 8900,  color: 0xd9a066, size: 3.6 },
+    Titan:  { r: 84,  reqDv: 10600, color: 0xeab308, size: 3.2 }
+  };
+  const PHASES = [
+    'PRE-FLIGHT', 'T-10s IGNITION', 'LIFTOFF', 'MAX-Q', 'MECO',
+    'STAGE SEP', 'PARKING ORBIT', 'TRANS-PLANETARY BURN', 'ORBIT INSERTION'
+  ];
+  const ANOMALIES = [
+    { title: 'SOLAR FLARE', desc: 'Coronal radiation spike inbound!', action: 'Engage Shielding' },
+    { title: 'THRUSTER MALFUNCTION', desc: 'Primary gimbal pressure drop!', action: 'Switch to Backup Thruster' },
+    { title: 'COMMS BLACKOUT', desc: 'Carrier signal drifting off-axis!', action: 'Re-Align Dish' }
+  ];
+
+  let targetKey = 'Mars';
+  let vehicleKey = 'heavy';
+  let camMode = 'free';
+  let timeWarp = 1;
+  let running = false;
+  let missionT = -10; // seconds
+  let hull = 100;
+  let fuel = 100;
+  let muted = false;
+  let solarDeployed = false;
+  let rcsOn = true;
+  let dishLocked = true;
+  let activeAnomaly = null;
+  let anomalyTimer = 0;
+  let nextAnomalyAt = 24;
+  let toastTimer = null;
+
+  // Sparkline ring buffers (120 samples)
+  const ring = { alt: [], vel: [], g: [], q: [] };
+  function pushRing(key, v) {
+    ring[key].push(v);
+    if (ring[key].length > 120) ring[key].shift();
+  }
+  function drawSpark(id, arr, color) {
+    const c = $(id); if (!c) return;
+    const ctx = c.getContext('2d');
+    const w = c.width, h = c.height;
+    ctx.clearRect(0, 0, w, h);
+    if (arr.length < 2) return;
+    const max = Math.max(1e-3, ...arr);
+    ctx.strokeStyle = color; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    arr.forEach((v, i) => {
+      const x = (i / (arr.length - 1)) * w;
+      const y = h - 3 - (v / max) * (h - 6);
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  function showToast(msg) {
+    const el = $('#quToast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+  }
+
+  // --- Synthesized Web Audio (Mission Beeps & Engine Rumble) ---
+  let audioCtx = null;
+  function beep(freq = 880, dur = 0.08, type = 'sine') {
+    if (muted) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtx) audioCtx = new AC();
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type; osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.06, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+      osc.connect(g); g.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + dur);
+    } catch {}
+  }
+
+  // --- Delta-V Calculation ---
+  function updateDvPlanner() {
+    const v = VEHICLES[vehicleKey];
+    const t = TARGETS[targetKey];
+    const avail = v.isp * G0 * Math.log(v.m0 / v.mf);
+    const go = avail >= t.reqDv;
+    $('#goBadge').textContent = go ? 'GO' : 'NO-GO';
+    $('#goBadge').className = `go-badge ${go ? 'go' : 'nogo'}`;
+    $('#dvReadout').innerHTML = `
+      <div>Available &Delta;v: <strong style="color:#6ee7b7">${Math.round(avail).toLocaleString()} m/s</strong></div>
+      <div>Required &Delta;v: <strong style="color:#fcd34d">${t.reqDv.toLocaleString()} m/s</strong></div>
+      <div>Margin: <strong style="color:${go ? '#38bdf8' : '#fca5a5'}">${Math.round(avail - t.reqDv).toLocaleString()} m/s</strong></div>
+    `;
+    buildHohmannOrbit();
+  }
+
+  // --- Three.js Procedural Solar System + Custom GLSL Shaders ---
+  const canvas = $('#spaceCanvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1500);
+  camera.position.set(0, 56, 98);
+  camera.lookAt(0, 0, 0);
+
+  // Deep-space Starfield (3500 vertices on radius=500 sphere)
+  {
+    const count = 3500;
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const u = Math.random(), v = Math.random();
+      const th = 2 * Math.PI * u, ph = Math.acos(2 * v - 1);
+      const r = 460 + Math.random() * 80;
+      pos[i*3] = r * Math.sin(ph) * Math.cos(th);
+      pos[i*3+1] = r * Math.cos(ph);
+      pos[i*3+2] = r * Math.sin(ph) * Math.sin(th);
+      const tint = 0.7 + Math.random() * 0.3;
+      col[i*3] = tint; col[i*3+1] = tint * (0.9 + Math.random() * 0.1); col[i*3+2] = 1.0;
     }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.4, vertexColors: true, transparent: true, opacity: 0.85 })));
+  }
 
-    let missionState = 'PLANNING'; // PLANNING, COUNTDOWN, LAUNCH, ASCENT, TRAVEL, ARRIVAL, LANDING, LANDED
-    let targetObj = null;
-    let clock = new THREE.Clock();
-    let timeElapsed = 0;
-    
-    // Audio Context (Synthesized sounds)
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    const actx = new AudioContext();
-    let engineSound;
-    
-    // Three.js Core
-    const canvas = $('#spaceCanvas');
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-    const w = window.innerWidth;
-    const h = window.innerHeight - 60; // nav height approx
-    renderer.setSize(w, h);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x020205);
-    scene.fog = new THREE.FogExp2(0x000000, 0.0003);
-    
-    const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 20000);
-    // Explicit initial lookAt for safety
-    camera.position.set(0, 50, 200);
-    
-    const controls = new THREE.OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.05;
-    controls.maxDistance = 15000;
-    
-    // Lighting
-    const ambientLight = new THREE.AmbientLight(0x222233, 0.5);
-    scene.add(ambientLight);
-    const sunLight = new THREE.PointLight(0xfff5e6, 3, 10000);
-    sunLight.position.set(0, 0, 0);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 2048;
-    sunLight.shadow.mapSize.height = 2048;
-    scene.add(sunLight);
+  scene.add(new THREE.AmbientLight(0x334155, 1.1));
+  const sunLight = new THREE.PointLight(0xfff4d6, 2.4, 400);
+  scene.add(sunLight);
 
-    // Dynamic Starfield
-    const starsGeo = new THREE.BufferGeometry();
-    const starsPos = [];
-    for(let i=0; i<8000; i++) {
-        const x = (Math.random()-0.5)*15000;
-        const y = (Math.random()-0.5)*15000;
-        const z = (Math.random()-0.5)*15000;
-        if(Math.sqrt(x*x+y*y+z*z) > 1000) {
-            starsPos.push(x, y, z);
-        }
-    }
-    starsGeo.setAttribute('position', new THREE.Float32BufferAttribute(starsPos, 3));
-    const starsMat = new THREE.PointsMaterial({ color: 0xffffff, size: 2, transparent:true, opacity: 0.8, sizeAttenuation: true });
-    const starField = new THREE.Points(starsGeo, starsMat);
-    scene.add(starField);
-
-    // Procedural Asteroid Belt
-    const astGeo = new THREE.BufferGeometry();
-    const astPos = [];
-    const astColors = [];
-    const c = new THREE.Color();
-    for(let i=0; i<3000; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const dist = 600 + (Math.random()-0.5)*100;
-        astPos.push(Math.cos(angle)*dist, (Math.random()-0.5)*20, Math.sin(angle)*dist);
-        c.setHSL(0, 0, Math.random()*0.3 + 0.2);
-        astColors.push(c.r, c.g, c.b);
-    }
-    astGeo.setAttribute('position', new THREE.Float32BufferAttribute(astPos, 3));
-    astGeo.setAttribute('color', new THREE.Float32BufferAttribute(astColors, 3));
-    const astMat = new THREE.PointsMaterial({ size: 1.5, vertexColors: true, sizeAttenuation: true });
-    const asteroidBelt = new THREE.Points(astGeo, astMat);
-    scene.add(asteroidBelt);
-
-    // Planets Setup
-    const SOLAR_DATA = [
-        { name: 'Earth', color: 0x3b82f6, radius: 12, dist: 150, period: 365, stats: { Type: 'Planet', Gravity: '9.8 m/s²', Atmosphere: 'Oxygen/Nitrogen' }, atmoColor: 0x60a5fa, speed: 0.1 },
-        { name: 'Moon', color: 0xd1d5db, radius: 3.5, dist: 30, parent: 'Earth', period: 27, stats: { Type: 'Moon', Gravity: '1.6 m/s²', Atmosphere: 'None' }, speed: 0.8 },
-        { name: 'Mars', color: 0xef4444, radius: 6.3, dist: 250, period: 687, stats: { Type: 'Planet', Gravity: '3.7 m/s²', Atmosphere: 'Thin CO2' }, atmoColor: 0xfca5a5, speed: 0.08 },
-        { name: 'Phobos', color: 0x9ca3af, radius: 1, dist: 12, parent: 'Mars', period: 5, stats: { Type: 'Moon' }, speed: 1.2 },
-        { name: 'Jupiter', color: 0xf59e0b, radius: 35, dist: 900, period: 4332, stats: { Type: 'Gas Giant', Gravity: '24.7 m/s²', Atmosphere: 'Dense H/He' }, atmoColor: 0xfde68a, speed: 0.02 },
-        { name: 'Europa', color: 0xe5e7eb, radius: 3, dist: 60, parent: 'Jupiter', period: 85, stats: { Type: 'Moon' }, speed: 0.4 },
-        { name: 'Saturn', color: 0xfde68a, radius: 28, dist: 1400, period: 10759, stats: { Type: 'Gas Giant', Gravity: '10.4 m/s²', Atmosphere: 'Dense H/He' }, hasRings: true, speed: 0.015 }
-    ];
-    
-    const celestialBodies = {};
-    const raycaster = new THREE.Raycaster();
-    const mouse = new THREE.Vector2();
-
-    // The Sun
-    const sunGeo = new THREE.SphereGeometry(60, 64, 64);
-    const sunMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-    const sunMesh = new THREE.Mesh(sunGeo, sunMat);
-    sunMesh.userData = { name: 'Sun' };
-    scene.add(sunMesh);
-    celestialBodies['Sun'] = sunMesh;
-    
-    // Sun Glow
-    const sunGlowMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.15, side: THREE.BackSide, blending: THREE.AdditiveBlending });
-    const sunGlow = new THREE.Mesh(new THREE.SphereGeometry(80, 32, 32), sunGlowMat);
-    scene.add(sunGlow);
-
-    const textureLoader = new THREE.TextureLoader();
-
-    SOLAR_DATA.forEach(pd => {
-        const geo = new THREE.SphereGeometry(pd.radius, 64, 64);
-        const mat = new THREE.MeshStandardMaterial({ 
-            color: pd.color, 
-            roughness: pd.Type === 'Gas Giant' ? 0.2 : 0.8,
-            metalness: 0.1
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        
-        // Atmosphere Glow effect
-        if(pd.atmoColor) {
-            const atmoMat = new THREE.MeshBasicMaterial({ color: pd.atmoColor, transparent: true, opacity: 0.2, side: THREE.BackSide, blending: THREE.AdditiveBlending });
-            const atmoMesh = new THREE.Mesh(new THREE.SphereGeometry(pd.radius * 1.25, 32, 32), atmoMat);
-            mesh.add(atmoMesh);
-        }
-        
-        if(pd.hasRings) {
-            const ringGeo = new THREE.RingGeometry(pd.radius*1.4, pd.radius*2.2, 64);
-            const ringMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, side: THREE.DoubleSide, transparent:true, opacity:0.8 });
-            const ring = new THREE.Mesh(ringGeo, ringMat);
-            ring.rotation.x = Math.PI/2 - 0.2;
-            ring.receiveShadow = true;
-            ring.castShadow = true;
-            mesh.add(ring);
-        }
-
-        // Orbit logic
-        mesh.userData = { ...pd, angle: Math.random() * Math.PI * 2 };
-        
-        if(pd.parent) mesh.userData.orbitCenter = celestialBodies[pd.parent].position;
-        else mesh.userData.orbitCenter = sunMesh.position;
-
-        // Position it roughly
-        mesh.position.set(
-            Math.cos(mesh.userData.angle) * pd.dist,
-            0,
-            Math.sin(mesh.userData.angle) * pd.dist
+  // Custom GLSL Turbulent Solar Plasma Shader
+  const sunUniforms = { uTime: { value: 0 } };
+  const sunMat = new THREE.ShaderMaterial({
+    uniforms: sunUniforms,
+    vertexShader: `
+      varying vec3 vPos;
+      varying vec3 vNormal;
+      void main() {
+        vPos = position;
+        vNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec3 vPos;
+      varying vec3 vNormal;
+      float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float noise(vec3 p) {
+        vec3 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(i), hash(i+vec3(1,0,0)), f.x), mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x), mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z
         );
+      }
+      void main() {
+        float n = noise(vPos * 0.45 + vec3(uTime * 0.35, -uTime * 0.2, uTime * 0.15))
+                + 0.5 * noise(vPos * 1.1 - vec3(uTime * 0.5));
+        vec3 col = mix(vec3(0.95, 0.28, 0.04), vec3(1.0, 0.88, 0.32), clamp(n * 0.72, 0.0, 1.0));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+  const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(8.5, 48, 48), sunMat);
+  scene.add(sunMesh);
 
-        // Orbit ring
-        const orbitGeo = new THREE.RingGeometry(pd.dist-0.5, pd.dist+0.5, 128);
-        const orbitMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: pd.parent ? 0.05 : 0.15, side: THREE.DoubleSide });
-        const orbitMesh = new THREE.Mesh(orbitGeo, orbitMat);
-        orbitMesh.rotation.x = Math.PI/2;
-        if(pd.parent) celestialBodies[pd.parent].add(orbitMesh);
-        else scene.add(orbitMesh);
+  // Fresnel Solar Corona Glow
+  const coronaMat = new THREE.ShaderMaterial({
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide,
+    vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying vec3 vN; varying vec3 vV; void main(){ float rim = pow(clamp(1.0 - abs(dot(vN, vV)), 0.0, 1.0), 2.5); gl_FragColor = vec4(1.0, 0.55, 0.12, rim * 0.75); }`
+  });
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(11.5, 36, 36), coronaMat));
 
-        scene.add(mesh);
-        celestialBodies[pd.name] = mesh;
+  // Fresnel Atmosphere helper
+  function addAtmosphere(mesh, hexCol, radius) {
+    const c = new THREE.Color(hexCol);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      uniforms: { uCol: { value: c } },
+      vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 uCol; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - max(dot(vN, vV), 0.0), 3.0); gl_FragColor = vec4(uCol, f * 0.85); }`
     });
+    mesh.add(new THREE.Mesh(new THREE.SphereGeometry(radius * 1.14, 28, 28), mat));
+  }
 
-    // Multi-Stage Rocket
-    const rocketGroup = new THREE.Group();
-    
-    // Core Stage (will detach)
-    const coreStage = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, roughness: 0.2 });
-    const bodyHitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 6, 32), bodyMat);
-    bodyHitbox.position.y = 3;
-    coreStage.add(bodyHitbox);
-    
-    // Fins
-    const finMat = new THREE.MeshStandardMaterial({ color: 0xef4444 });
-    for(let i=0; i<4; i++) {
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.5, 1.5), finMat);
-        fin.position.y = 0.5;
-        fin.position.x = Math.cos(i*Math.PI/2)*0.9;
-        fin.position.z = Math.sin(i*Math.PI/2)*0.9;
-        coreStage.add(fin);
-    }
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.6, 0.8, 16), new THREE.MeshStandardMaterial({color:0x111111}));
-    nozzle.position.y = -0.4;
-    coreStage.add(nozzle);
-    rocketGroup.add(coreStage);
+  // Planets & Orbital Rings
+  const bodyDefs = [
+    { name: 'Venus',  r: 17, size: 1.6, color: 0xf59e0b, speed: 0.24, atmo: 0xfbbf24 },
+    { name: 'Earth',  r: 26, size: 2.2, color: 0x2563eb, speed: 0.16, atmo: 0x38bdf8 },
+    { name: 'Moon',   r: 29, size: 0.7, color: 0xcbd5e1, speed: 0.16, targetable: true },
+    { name: 'Mars',   r: 42, size: 1.8, color: 0xdc4b30, speed: 0.11, atmo: 0xf97316, targetable: true },
+    { name: 'Europa', r: 62, size: 3.4, color: 0xd9a066, speed: 0.06, targetable: true },
+    { name: 'Titan',  r: 84, size: 3.0, color: 0xeab308, speed: 0.04, rings: true, targetable: true }
+  ];
 
-    // Second Stage (Command Module)
-    const commandStage = new THREE.Group();
-    commandStage.position.y = 6;
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.8, 2, 32), new THREE.MeshStandardMaterial({color: 0x1f2937, metalness:0.3, roughness:0.2}));
-    nose.position.y = 1;
-    commandStage.add(nose);
-    const upperNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.4, 0.5, 16), new THREE.MeshStandardMaterial({color:0x222}));
-    upperNozzle.position.y = -0.25;
-    commandStage.add(upperNozzle);
-    rocketGroup.add(commandStage);
-    
-    // Combine
-    const rocket = rocketGroup;
-    rocket.position.copy(celestialBodies['Earth'].position);
-    rocket.position.y += celestialBodies['Earth'].geometry.parameters.radius + 0.5;
-    rocket.scale.set(0.5, 0.5, 0.5); 
-    scene.add(rocket);
-
-    // High-performance Particle Engine for Exhaust & Explosions
-    const pGeo = new THREE.BufferGeometry();
-    const pCount = 1000;
-    const posArr = new Float32Array(pCount * 3);
-    const velArr = [];
-    const lifeArr = new Float32Array(pCount);
-    for(let i=0; i<pCount; i++) {
-        posArr[i*3] = posArr[i*3+1] = posArr[i*3+2] = 10000;
-        velArr.push(new THREE.Vector3());
-        lifeArr[i] = 0;
-    }
-    pGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-    pGeo.setAttribute('life', new THREE.BufferAttribute(lifeArr, 1));
-    
-    const pMat = new THREE.ShaderMaterial({
-        uniforms: { 
-            uColorPrimary: { value: new THREE.Color(0xffaa00) },
-            uColorSecondary: { value: new THREE.Color(0xff3300) }
-        },
-        vertexShader: `
-            attribute float life;
-            varying float vLife;
-            void main() {
-                vLife = life;
-                vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                gl_PointSize = (20.0 * life) * (50.0 / -mvPosition.z);
-                gl_Position = projectionMatrix * mvPosition;
-            }
-        `,
-        fragmentShader: `
-            uniform vec3 uColorPrimary;
-            uniform vec3 uColorSecondary;
-            varying float vLife;
-            void main() {
-                if(vLife < 0.01) discard;
-                float dist = length(gl_PointCoord - vec2(0.5));
-                if(dist > 0.5) discard;
-                vec3 finalColor = mix(uColorSecondary, uColorPrimary, vLife);
-                gl_FragColor = vec4(finalColor, vLife * (1.0 - dist*2.0));
-            }
-        `,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
-    });
-    const particles = new THREE.Points(pGeo, pMat);
-    scene.add(particles);
-
-    // Initial focus on Earth
-    controls.target.copy(celestialBodies['Earth'].position);
-    camera.position.set(
-        celestialBodies['Earth'].position.x + 30, 
-        celestialBodies['Earth'].position.y + 15, 
-        celestialBodies['Earth'].position.z + 40
+  const bodies = [];
+  const labelWrap = $('#planetLabels');
+  bodyDefs.forEach((b, idx) => {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(b.size, 28, 28),
+      new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.65, metalness: 0.1 })
     );
-    controls.update();
+    if (b.atmo) addAtmosphere(mesh, b.atmo, b.size);
+    if (b.rings) {
+      const ringGeo = new THREE.RingGeometry(b.size * 1.4, b.size * 2.3, 48);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xfde68a, side: THREE.DoubleSide, transparent: true, opacity: 0.45 });
+      const rMesh = new THREE.Mesh(ringGeo, ringMat);
+      rMesh.rotation.x = Math.PI / 2.4;
+      mesh.add(rMesh);
+    }
+    scene.add(mesh);
 
-    // Interaction via raycaster
-    renderer.domElement.addEventListener('click', e => {
-        if(missionState !== 'PLANNING') return;
-        const rect = canvas.getBoundingClientRect();
-        mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera(mouse, camera);
-        
-        // Include ast belt for fun, but mainly target planets
-        let intersects = raycaster.intersectObjects(Object.values(celestialBodies));
-        if(intersects.length > 0) {
-            const body = intersects[0].object;
-            const name = Object.keys(celestialBodies).find(k => celestialBodies[k] === body);
-            if(name !== 'Sun' && name !== 'Earth') {
-                targetObj = body;
-                sysTitle.textContent = name;
-                sysStats.innerHTML = '';
-                Object.entries(body.userData.stats || {}).forEach(([k,v]) => {
-                    sysStats.innerHTML += `<div class="stat-item"><span class="stat-label">${k}</span><span class="stat-value">${v}</span></div>`;
-                });
-                launchBtn.disabled = false;
-                
-                playBeep();
-                gsap.to(camera.position, {
-                    x: body.position.x + body.geometry.parameters.radius*3.5,
-                    y: body.position.y + body.geometry.parameters.radius*1.5,
-                    z: body.position.z + body.geometry.parameters.radius*3.5,
-                    duration: 1.5,
-                    ease: "power2.inOut"
-                });
-                gsap.to(controls.target, {
-                    x: body.position.x, y: body.position.y, z: body.position.z, duration: 1.5
-                });
-            }
-        }
+    // Elliptical Orbital Path Ring
+    const pts = [];
+    for (let i = 0; i < 96; i++) {
+      const a = (i / 96) * Math.PI * 2;
+      pts.push(new THREE.Vector3(Math.cos(a) * b.r, 0, Math.sin(a) * b.r));
+    }
+    const orbitLine = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.18 })
+    );
+    scene.add(orbitLine);
+
+    const tag = document.createElement('button');
+    tag.className = 'planet-tag';
+    tag.textContent = b.name.toUpperCase();
+    tag.addEventListener('click', () => {
+      if (TARGETS[b.name]) {
+        targetKey = b.name;
+        $('#targetSel').value = b.name;
+        updateDvPlanner();
+        beep(660, 0.06);
+        showToast(`Targeted ${b.name}`);
+      }
+    });
+    labelWrap.appendChild(tag);
+    bodies.push({ ...b, mesh, tag, angle: idx * 1.15 });
+  });
+
+  // Hohmann Transfer Dashed Line
+  let hohmannLine = null;
+  function buildHohmannOrbit() {
+    if (hohmannLine) scene.remove(hohmannLine);
+    const r1 = 26, r2 = TARGETS[targetKey].r;
+    const a = (r1 + r2) / 2;
+    const e = Math.abs(r2 - r1) / (r1 + r2);
+    const pts = [];
+    for (let i = 0; i <= 64; i++) {
+      const th = (i / 64) * Math.PI;
+      const rad = (a * (1 - e * e)) / (1 + e * Math.cos(th));
+      pts.push(new THREE.Vector3(Math.cos(th) * rad, 0.3, Math.sin(th) * rad));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineDashedMaterial({ color: 0x22d3ee, dashSize: 1.4, gapSize: 0.8 });
+    hohmannLine = new THREE.Line(geo, mat);
+    hohmannLine.computeLineDistances();
+    scene.add(hohmannLine);
+  }
+
+  // Procedural Multi-Stage Rocket + Solar Wings + Exhaust Plume
+  const rocketGroup = new THREE.Group();
+  const stage1 = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 0.55, 2.4, 16),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4, roughness: 0.4 })
+  );
+  stage1.position.y = -1.2;
+  const stage2 = new THREE.Mesh(
+    new THREE.ConeGeometry(0.45, 1.8, 16),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.3, roughness: 0.3 })
+  );
+  stage2.position.y = 0.9;
+  const wingGeo = new THREE.BoxGeometry(2.6, 0.06, 0.55);
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, emissive: 0x1d4ed8, emissiveIntensity: 0.5 });
+  const solarWings = new THREE.Mesh(wingGeo, wingMat);
+  solarWings.position.y = 0.3;
+  solarWings.scale.x = 0.01;
+  rocketGroup.add(stage1, stage2, solarWings);
+  rocketGroup.position.set(26, 0.6, 0);
+  scene.add(rocketGroup);
+
+  // Additive Exhaust Plume Pool
+  const plumeCount = 90;
+  const plumePos = new Float32Array(plumeCount * 3);
+  const plumeGeo = new THREE.BufferGeometry();
+  plumeGeo.setAttribute('position', new THREE.BufferAttribute(plumePos, 3));
+  const plumePts = new THREE.Points(plumeGeo, new THREE.PointsMaterial({ color: 0xf59e0b, size: 0.9, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending }));
+  rocketGroup.add(plumePts);
+
+  // --- Sequencer & Anomalies ---
+  function triggerAnomaly() {
+    if (activeAnomaly) return;
+    activeAnomaly = ANOMALIES[Math.floor(Math.random() * ANOMALIES.length)];
+    anomalyTimer = 15;
+    $('#anomalyTitle').textContent = `ANOMALY: ${activeAnomaly.title}`;
+    $('#anomalyDesc').textContent = activeAnomaly.desc;
+    $('#anomalyFixBtn').textContent = activeAnomaly.action;
+    $('#anomalyCountdown').textContent = '15s';
+    $('#anomalyBanner').classList.add('active');
+    beep(320, 0.25, 'sawtooth');
+  }
+  $('#anomalyFixBtn').addEventListener('click', () => {
+    if (!activeAnomaly) return;
+    showToast(`Resolved: ${activeAnomaly.title}`);
+    activeAnomaly = null;
+    $('#anomalyBanner').classList.remove('active');
+    beep(920, 0.1);
+  });
+
+  function resetMission() {
+    running = false;
+    missionT = -10;
+    fuel = 100;
+    hull = 100;
+    activeAnomaly = null;
+    $('#anomalyBanner').classList.remove('active');
+    stage1.visible = true;
+    stage1.position.set(0, -1.2, 0);
+    rocketGroup.position.set(26, 0.6, 0);
+    $('#phasePill').textContent = PHASES[0];
+    $('#metClock').textContent = 'T -00:00:10';
+    $('#hullVal').textContent = '100%';
+    $('#fuelLbl').textContent = 'FUEL 100%';
+    $('#launchBtn').textContent = 'INITIATE LAUNCH';
+  }
+
+  // --- Main Render Loop ---
+  let lastTs = performance.now();
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const rawDt = Math.min(0.05, (now - lastTs) / 1000);
+    lastTs = now;
+    const simDt = rawDt * Math.min(timeWarp, 250);
+    sunUniforms.uTime.value += rawDt;
+
+    bodies.forEach(b => {
+      b.angle += b.speed * rawDt * Math.min(timeWarp, 40) * 0.25;
+      b.mesh.position.set(Math.cos(b.angle) * b.r, 0, Math.sin(b.angle) * b.r);
+      b.mesh.rotation.y += rawDt * 0.5;
+      const proj = b.mesh.position.clone().project(camera);
+      if (proj.z < 1) {
+        b.tag.style.display = 'block';
+        b.tag.style.left = `${(proj.x * 0.5 + 0.5) * window.innerWidth}px`;
+        b.tag.style.top = `${(-proj.y * 0.5 + 0.5) * window.innerHeight}px`;
+        b.tag.classList.toggle('targeted', b.name === targetKey);
+      } else b.tag.style.display = 'none';
     });
 
-    // Audio synth functions
-    function playBeep() {
-        if(actx.state === 'suspended') actx.resume();
-        const osc = actx.createOscillator();
-        const gain = actx.createGain();
-        osc.connect(gain); gain.connect(actx.destination);
-        osc.type = 'sine'; osc.frequency.setValueAtTime(800, actx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(1200, actx.currentTime+0.1);
-        gain.gain.setValueAtTime(0.1, actx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, actx.currentTime+0.1);
-        osc.start(); osc.stop(actx.currentTime+0.1);
-    }
-    
-    function startEngineSound() {
-        if(actx.state === 'suspended') actx.resume();
-        const bufferSize = actx.sampleRate * 2;
-        const buffer = actx.createBuffer(1, bufferSize, actx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for(let i=0; i<bufferSize; i++) data[i] = Math.random() * 2 - 1;
-        
-        const noise = actx.createBufferSource();
-        noise.buffer = buffer; noise.loop = true;
-        
-        const filter = actx.createBiquadFilter();
-        filter.type = 'lowpass'; filter.frequency.value = 400;
-        
-        const gain = actx.createGain();
-        gain.gain.value = 0.5;
-        
-        noise.connect(filter); filter.connect(gain); gain.connect(actx.destination);
-        noise.start();
-        engineSound = { source: noise, gain: gain, filter: filter };
-    }
-    
-    function stopEngineSound() {
-        if(engineSound && engineSound.gain.gain) {
-            engineSound.gain.gain.exponentialRampToValueAtTime(0.01, actx.currentTime+1.5);
-            setTimeout(() => { if(engineSound.source) engineSound.source.stop(); }, 1500);
+    // Smooth solar wing animation
+    solarWings.scale.x += ((solarDeployed ? 1 : 0.01) - solarWings.scale.x) * 0.1;
+
+    if (running) {
+      missionT += rawDt * (timeWarp >= 100 ? 6 : timeWarp >= 10 ? 2.5 : 1);
+      const absT = Math.abs(Math.floor(missionT));
+      const mm = String(Math.floor(absT / 60)).padStart(2, '0');
+      const ss = String(absT % 60).padStart(2, '0');
+      $('#metClock').textContent = `T ${missionT < 0 ? '-' : '+'}00:${mm}:${ss}`;
+
+      let phaseIdx = 0;
+      if (missionT < 0) phaseIdx = 1;
+      else if (missionT < 12) phaseIdx = 2;
+      else if (missionT < 22) phaseIdx = 3;
+      else if (missionT < 30) phaseIdx = 4;
+      else if (missionT < 36) phaseIdx = 5;
+      else if (missionT < 48) phaseIdx = 6;
+      else if (missionT < 75) phaseIdx = 7;
+      else phaseIdx = 8;
+      $('#phasePill').textContent = PHASES[phaseIdx];
+
+      // Stage 1 detachment at STAGE SEP
+      if (phaseIdx >= 5) {
+        stage1.position.y -= rawDt * 1.4;
+        if (stage1.position.y < -12) stage1.visible = false;
+      }
+
+      // Move rocket along Hohmann ellipse during flight
+      const prog = Math.max(0, Math.min(1, missionT / 80));
+      const r1 = 26, r2 = TARGETS[targetKey].r;
+      const a = (r1 + r2) / 2, e = Math.abs(r2 - r1) / (r1 + r2);
+      const th = prog * Math.PI;
+      const rad = (a * (1 - e * e)) / (1 + e * Math.cos(th));
+      rocketGroup.position.set(Math.cos(th) * rad, 0.8 + Math.sin(prog * Math.PI) * 3, Math.sin(th) * rad);
+      rocketGroup.rotation.z = -th - Math.PI / 2;
+
+      // Exhaust plume active during burns
+      const burning = (missionT >= -2 && phaseIdx <= 4) || phaseIdx === 7;
+      plumePts.visible = burning;
+      if (burning) {
+        fuel = Math.max(0, fuel - rawDt * 1.1);
+        for (let i = 0; i < plumeCount; i++) {
+          plumePos[i*3] = (Math.random() - 0.5) * 0.45;
+          plumePos[i*3+1] = -2.2 - Math.random() * 2.8;
+          plumePos[i*3+2] = (Math.random() - 0.5) * 0.45;
         }
-    }
+        plumeGeo.attributes.position.needsUpdate = true;
+      }
 
-    function createExplosion(pos) {
-        for(let i=0; i<200; i++) {
-            let idx = Math.floor(Math.random() * pCount);
-            if(lifeArr[idx] <= 0) {
-                lifeArr[idx] = 1.0;
-                posArr[idx*3] = pos.x; posArr[idx*3+1] = pos.y; posArr[idx*3+2] = pos.z;
-                velArr[idx].set((Math.random()-0.5)*2, (Math.random()-0.5)*2, (Math.random()-0.5)*2);
-            }
+      // Telemetry computation
+      const alt = Math.max(0, prog * (r2 - r1) * 14000);
+      const vel = missionT < 0 ? 0 : Math.min(11.4, (missionT / 35) * 7.8 + (phaseIdx >= 7 ? 3.2 : 0));
+      const gForce = burning ? (1.2 + Math.min(3.8, missionT * 0.12)) : 0.05;
+      const maxQ = (missionT > 0 && missionT < 28) ? Math.sin((missionT / 28) * Math.PI) * 34 : 0;
+
+      $('#altVal').textContent = `${alt.toFixed(1)} km`;
+      $('#velVal').textContent = `${vel.toFixed(2)} km/s`;
+      $('#gVal').textContent = `${gForce.toFixed(2)} G`;
+      $('#qVal').textContent = `${maxQ.toFixed(1)} kPa`;
+      $('#fuelLbl').textContent = `FUEL ${Math.round(fuel)}%`;
+
+      pushRing('alt', alt); pushRing('vel', vel); pushRing('g', gForce); pushRing('q', maxQ);
+      drawSpark('#spAlt', ring.alt, '#22d3ee');
+      drawSpark('#spVel', ring.vel, '#10b981');
+      drawSpark('#spG', ring.g, '#f59e0b');
+      drawSpark('#spQ', ring.q, '#a78bfa');
+
+      if (missionT > nextAnomalyAt && phaseIdx < 8) {
+        nextAnomalyAt += 32;
+        triggerAnomaly();
+      }
+      if (activeAnomaly) {
+        anomalyTimer -= rawDt;
+        $('#anomalyCountdown').textContent = `${Math.max(0, Math.ceil(anomalyTimer))}s`;
+        if (anomalyTimer <= 0) {
+          hull = Math.max(0, hull - 25);
+          $('#hullVal').textContent = `${hull}%`;
+          showToast(`Hull damage! Integrity ${hull}%`);
+          activeAnomaly = null;
+          $('#anomalyBanner').classList.remove('active');
         }
+      }
+    } else {
+      plumePts.visible = false;
     }
 
-    // Launch Sequence execution
-    launchBtn.addEventListener('click', () => {
-        if(missionState !== 'PLANNING') return;
-        playBeep();
-        missionState = 'COUNTDOWN';
-        launchBtn.disabled = true;
-        abortBtn.disabled = false;
-        statusTxt.textContent = 'COUNTDOWN';
-        statusTxt.className = 'text-neon-amber';
-        logEvent(`Launch Sequence Initiated. Target: ${targetObj ? Object.keys(celestialBodies).find(k => celestialBodies[k] === targetObj) : 'Unknown'}`);
-        
-        // Reset Rocket
-        coreStage.visible = true;
-        coreStage.position.set(0, 0, 0);
-        coreStage.scale.set(1, 1, 1);
-        rocket.position.copy(celestialBodies['Earth'].position);
-        rocket.position.y += celestialBodies['Earth'].geometry.parameters.radius;
-        rocket.rotation.set(0,0,0);
-        
-        setCameraMode('follow');
-        
-        let t = 5;
-        const countInt = setInterval(() => {
-            t--;
-            missionTime.textContent = `T-00:00:0${t}`;
-            if(t > 0) {
-                playBeep();
-                logEvent(`T-${t} seconds...`);
-            }
-            if(t <= 0) {
-                clearInterval(countInt);
-                missionState = 'LAUNCH';
-                statusTxt.textContent = 'LIFTOFF';
-                statusTxt.className = 'text-neon-blue';
-                logEvent('LIFTOFF! We have liftoff.');
-                startEngineSound();
-                liftoffAnim();
-            }
-        }, 1000);
-    });
-    
-    abortBtn.addEventListener('click', () => { 
-        if(abortBtn.textContent === 'RESTART SYSTEM') {
-            location.reload();
-            return;
-        }
-        if (missionState === 'ABORTED' || missionState === 'LANDED' || missionState === 'PLANNING' || missionState === 'COUNTDOWN') {
-            if(missionState === 'COUNTDOWN' || missionState === 'PLANNING') location.reload();
-            return;
-        }
-        
-        missionState = 'ABORTED';
-        logEvent('CRITICAL: MANUAL ABORT INITIATED.');
-        statusTxt.textContent = 'ABORTED';
-        statusTxt.className = 'text-neon-amber';
-        stopEngineSound();
-        tStg.textContent = 'LAUNCH ESCAPE SYSTEM DEPLOYED';
-        if (rocketTween) rocketTween.kill();
-        
-        // Explode main rocket stack
-        createExplosion(rocket.position);
-        setTimeout(() => createExplosion(rocket.position.clone().add(new THREE.Vector3(0,-3,0))), 100);
-        setTimeout(() => createExplosion(rocket.position.clone().add(new THREE.Vector3(0,3,0))), 200);
-        coreStage.visible = false;
-        
-        // Launch escape system shoots command module away
-        gsap.to(commandStage.position, {
-            y: commandStage.position.y + 30,
-            x: commandStage.position.x + (Math.random() - 0.5) * 15,
-            z: commandStage.position.z + (Math.random() - 0.5) * 15,
-            duration: 1.5,
-            ease: "power2.out",
-            onComplete: () => {
-                logEvent('Command Module separated. Deploying parachutes...');
-                tStg.textContent = 'CHUTES OPEN';
-                gsap.to(commandStage.position, {
-                    y: 0,
-                    duration: 6,
-                    ease: "power1.inOut",
-                    onUpdate: () => {
-                        missionData.alt *= 0.95;
-                        missionData.vel *= 0.9;
-                        updateTelemetry();
-                        rocket.position.y -= rocket.position.y * 0.05; // Fallback to ground
-                    },
-                    onComplete: () => {
-                        missionData.alt = 0; missionData.vel = 0;
-                        updateTelemetry();
-                        logEvent('Capsule touched down safely.');
-                        tStg.textContent = 'RECOVERY';
-                        abortBtn.textContent = 'RESTART SYSTEM';
-                    }
-                });
-            }
-        });
-    });
-
-    let missionData = {
-        alt: 0, vel: 0, fuel: 100, thrust: 0
-    };
-
-    function updateTelemetry() {
-        tAlt.textContent = Math.round(missionData.alt) + ' km';
-        tVel.textContent = missionData.vel.toFixed(1) + ' km/s';
-        tFuel.textContent = Math.max(0, Math.round(missionData.fuel)) + '%';
-        tThr.textContent = Math.round(missionData.thrust) + '%';
-        if(missionData.fuel < 20) tFuel.style.color = '#f04';
+    // Camera modes
+    if (camMode === 'rocket') {
+      camera.position.lerp(rocketGroup.position.clone().add(new THREE.Vector3(10, 8, 12)), 0.06);
+      camera.lookAt(rocketGroup.position);
+    } else if (camMode === 'cinematic') {
+      const ca = now * 0.00018;
+      camera.position.set(Math.cos(ca) * 95, 38 + Math.sin(ca * 2) * 14, Math.sin(ca) * 95);
+      camera.lookAt(0, 0, 0);
+    } else {
+      camera.position.lerp(new THREE.Vector3(0, 56, 98), 0.04);
+      camera.lookAt(0, 0, 0);
     }
 
-    let rocketTween;
-    function liftoffAnim() {
-        missionData.thrust = 100;
-        tStg.textContent = 'MAIN BOOSTER';
-        
-        rocketTween = gsap.to(rocket.position, {
-            y: rocket.position.y + 60,
-            duration: 8,
-            ease: "power2.inOut",
-            onUpdate: () => {
-                missionData.alt += (60 * 0.1);
-                missionData.vel += 0.4;
-                missionData.fuel -= 0.15;
-                updateTelemetry();
-            },
-            onComplete: () => {
-                // STAGE SEPARATION
-                logEvent('MECO (Main Engine Cutoff).');
-                logEvent('Stage 1 internal separation.');
-                createExplosion(rocket.position.clone().add(new THREE.Vector3(0,-2,0))); // smoke burst
-                
-                // Animate Core Stage falling away
-                gsap.to(coreStage.position, { y: coreStage.position.y - 15, duration: 3, ease: 'power2.in' });
-                gsap.to(coreStage.scale, { x: 0, y: 0, z: 0, duration: 3, ease: 'power2.in', onComplete: () => { coreStage.visible = false; }});
+    renderer.render(scene, camera);
+  }
 
-                missionState = 'TRAVEL';
-                statusTxt.textContent = 'TRANSIT';
-                tStg.textContent = 'STAGE 2 BURN - INJECTION';
-                missionData.thrust = 0;
-                stopEngineSound();
-                setTimeout(() => {
-                    startEngineSound();
-                    logEvent('Stage 2 ignition.');
-                }, 500); // 2nd stage engine
-                transitAnim();
-            }
-        });
+  function resize() {
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // --- Wiring ---
+  $('#targetSel').addEventListener('change', e => { targetKey = e.target.value; updateDvPlanner(); });
+  $('#vehicleSel').addEventListener('change', e => { vehicleKey = e.target.value; updateDvPlanner(); });
+  $('#launchBtn').addEventListener('click', () => {
+    if (!running) {
+      running = true;
+      missionT = -10;
+      nextAnomalyAt = 22;
+      $('#launchBtn').textContent = 'MISSION IN PROGRESS';
+      $('#missionLog').textContent = `Launch sequence initiated for ${targetKey} using ${VEHICLES[vehicleKey].name}.`;
+      beep(880, 0.12);
     }
+  });
+  $('#abortBtn').addEventListener('click', () => { resetMission(); showToast('Mission aborted — reset to pad'); beep(260, 0.2); });
+  $('#muteBtn').addEventListener('click', () => { muted = !muted; $('#muteLbl').textContent = muted ? 'SFX OFF' : 'SFX ON'; });
 
-    function transitAnim() {
-        if(!targetObj) return;
-        missionData.thrust = 30;
-        gsap.to(missionData, { thrust: 0, duration: 1.5, delay: 1 }); 
-        
-        rocketTween = gsap.to(rocket.position, {
-            x: targetObj.position.x,
-            y: targetObj.position.y + targetObj.geometry.parameters.radius + 20,
-            z: targetObj.position.z,
-            duration: 12,
-            ease: "power1.inOut",
-            onUpdate: () => {
-                missionData.alt += 400;
-                missionData.vel = 12.8;
-                updateTelemetry();
-                rocket.lookAt(targetObj.position);
-                rocket.rotateX(-Math.PI/2);
-            },
-            onComplete: () => {
-                missionState = 'ARRIVAL';
-                logEvent('Arrived at target orbit. Coasting phase.');
-                statusTxt.textContent = 'ARRIVAL';
-                tStg.textContent = 'COASTING';
-                stopEngineSound();
-                setTimeout(landingAnim, 1000);
-            }
-        });
-    }
+  $('#sysRcs').addEventListener('click', () => { rcsOn = !rcsOn; $('#sysRcs').classList.toggle('on', rcsOn); $('#sysRcs').lastElementChild.textContent = rcsOn ? 'ON' : 'OFF'; beep(620, 0.05); });
+  $('#sysSolar').addEventListener('click', () => { solarDeployed = !solarDeployed; $('#sysSolar').classList.toggle('on', solarDeployed); $('#sysSolar').lastElementChild.textContent = solarDeployed ? 'DEPLOYED' : 'STOWED'; beep(740, 0.06); });
+  $('#sysDish').addEventListener('click', () => { dishLocked = !dishLocked; $('#sysDish').classList.toggle('on', dishLocked); $('#sysDish').lastElementChild.textContent = dishLocked ? 'LOCKED' : 'STANDBY'; beep(540, 0.05); });
 
-    function landingAnim() {
-        missionState = 'LANDING';
-        statusTxt.textContent = 'LANDING';
-        logEvent('Initiating retro-descent landing procedure.');
-        tStg.textContent = 'RETRO-DESCENT';
-        startEngineSound();
-        missionData.thrust = 60;
-        
-        // Flip rocket engine to face target (retro burn)
-        gsap.to(rocket.rotation, { x: 0, z: 0, duration: 2 });
-        
-        rocketTween = gsap.to(rocket.position, {
-            x: targetObj.position.x,
-            y: targetObj.position.y + targetObj.geometry.parameters.radius + 0.3, // touch surface
-            z: targetObj.position.z,
-            duration: 8,
-            ease: "power3.out",
-            onUpdate: () => {
-                missionData.alt = Math.max(0, missionData.alt * 0.92);
-                missionData.vel = Math.max(0, missionData.vel * 0.92);
-                missionData.fuel -= 0.2;
-                updateTelemetry();
-            },
-            onComplete: () => {
-                missionState = 'LANDED';
-                statusTxt.textContent = 'MISSION SUCCESS';
-                statusTxt.className = 'text-neon-green';
-                tStg.textContent = 'TOUCHDOWN';
-                missionData.thrust = 0;
-                missionData.alt = 0;
-                missionData.vel = 0;
-                updateTelemetry();
-                stopEngineSound();
-                playBeep();
-                createExplosion(rocket.position); // celebratory dust burst
-                
-                // Switch to cinematic view at end
-                setCameraMode('cinematic');
-            }
-        });
-    }
+  document.querySelectorAll('[data-cam]').forEach(b => b.addEventListener('click', () => {
+    camMode = b.dataset.cam;
+    document.querySelectorAll('[data-cam]').forEach(x => x.classList.toggle('active', x === b));
+  }));
+  document.querySelectorAll('[data-warp]').forEach(b => b.addEventListener('click', () => {
+    timeWarp = +b.dataset.warp;
+    document.querySelectorAll('[data-warp]').forEach(x => x.classList.toggle('active', x === b));
+  }));
 
-    let activeCamObj = 'follow'; 
-    camBtns.forEach(btn => {
-        btn.addEventListener('click', e => {
-            setCameraMode(e.target.dataset.cam);
-            playBeep();
-        });
-    });
+  $('#switcherBtn').addEventListener('click', e => { e.stopPropagation(); $('#switcherMenu').classList.toggle('open'); });
+  document.addEventListener('click', () => $('#switcherMenu').classList.remove('open'));
 
-    function setCameraMode(mode) {
-        activeCamObj = mode;
-        camBtns.forEach(b => {
-             b.classList.toggle('active', b.dataset.cam === mode);
-        });
-    }
-
-    // Window resize
-    window.addEventListener('resize', () => {
-        const cw = window.innerWidth;
-        const ch = window.innerHeight - 60;
-        camera.aspect = cw / ch;
-        camera.updateProjectionMatrix();
-        renderer.setSize(cw, ch);
-    });
-
-    function updateParticles() {
-        // Rocket exhaust
-        if(missionData.thrust > 0 && (missionState === 'LAUNCH' || missionState === 'TRAVEL' || missionState === 'LANDING')) {
-            for(let i=0; i<4; i++) {
-                let idx = Math.floor(Math.random() * pCount);
-                if(lifeArr[idx] <= 0) {
-                    lifeArr[idx] = 1.0;
-                    let nozzlePos = new THREE.Vector3(0, coreStage.visible ? -0.5 : -0.2, 0).applyMatrix4(rocket.matrixWorld);
-                    posArr[idx*3] = nozzlePos.x + (Math.random()-0.5)*0.2;
-                    posArr[idx*3+1] = nozzlePos.y;
-                    posArr[idx*3+2] = nozzlePos.z + (Math.random()-0.5)*0.2;
-                    let downward = new THREE.Vector3(0, -2, 0).applyQuaternion(rocket.quaternion);
-                    velArr[idx].set(downward.x + (Math.random()-0.5)*0.5, downward.y + (Math.random()-0.5)*0.5, downward.z + (Math.random()-0.5)*0.5);
-                }
-            }
-        }
-        
-        // update existing
-        for(let i=0; i<pCount; i++) {
-            if(lifeArr[i] > 0) {
-                lifeArr[i] -= 0.02;
-                posArr[i*3] += velArr[i].x;
-                posArr[i*3+1] += velArr[i].y;
-                posArr[i*3+2] += velArr[i].z;
-            }
-        }
-        pGeo.attributes.position.needsUpdate = true;
-        pGeo.attributes.life.needsUpdate = true;
-    }
-
-    // Animation Loop
-    function animate() {
-        requestAnimationFrame(animate);
-        let dt = Math.min(clock.getDelta(), 0.1); // cap dt
-        
-        // Simulate planet orbits
-        Object.values(celestialBodies).forEach(mesh => {
-            if(mesh.userData.name !== 'Sun') {
-                mesh.userData.angle -= mesh.userData.speed * dt; 
-                let dist = mesh.userData.dist;
-                mesh.position.x = mesh.userData.orbitCenter.x + Math.cos(mesh.userData.angle) * dist;
-                mesh.position.z = mesh.userData.orbitCenter.z + Math.sin(mesh.userData.angle) * dist;
-                mesh.rotation.y += mesh.userData.speed * 2 * dt;
-            } else {
-                mesh.rotation.y += 0.05 * dt; // sun rotation
-            }
-        });
-        
-        asteroidBelt.rotation.y += 0.01 * dt;
-
-        if(missionState === 'LAUNCH' || missionState === 'ASCENT' || missionState === 'TRAVEL' || missionState === 'LANDING') {
-            timeElapsed += dt;
-            let h = Math.floor(timeElapsed / 3600);
-            let m = Math.floor((timeElapsed % 3600) / 60);
-            let s = Math.floor(timeElapsed % 60);
-            missionTime.textContent = `T+${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
-        }
-        
-        updateParticles();
-
-        // Camera Logic
-        if(activeCamObj === 'follow' && missionState !== 'PLANNING') {
-            const offset = new THREE.Vector3(0, 8, 25).applyQuaternion(rocket.quaternion);
-            camera.position.lerp(rocket.position.clone().add(offset), 0.1);
-            controls.target.lerp(rocket.position, 0.1);
-        } else if(activeCamObj === 'cinematic' && missionState !== 'PLANNING') {
-            const timeSlow = timeElapsed * 0.5;
-            camera.position.x = rocket.position.x + Math.sin(timeSlow)*35;
-            camera.position.z = rocket.position.z + Math.cos(timeSlow)*35;
-            camera.position.y = rocket.position.y + 15 + Math.sin(timeSlow*0.5)*10;
-            controls.target.lerp(rocket.position, 0.1);
-        }
-
-        controls.update();
-        renderer.render(scene, camera);
-    }
-    animate();
-
-    // Enable QU theme and kofi natively
-    if(typeof QU !== 'undefined') QU.init({ kofi: true, theme: true });
+  updateDvPlanner();
+  requestAnimationFrame(animate);
 })();
